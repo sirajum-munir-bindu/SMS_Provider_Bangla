@@ -1,0 +1,462 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <div class="toolbar-group">
+    <input type="text" id="student-search" class="form-control" style="width:260px;" placeholder="Search name, mobile, or student ID…" />
+    <select id="student-group-filter" class="form-select" style="width:200px;">
+      <option value="">All Groups</option>
+    </select>
+    <select id="student-optout-filter" class="form-select" style="width:150px;">
+      <option value="">All Status</option>
+      <option value="false">Active Only</option>
+      <option value="true">Opted Out</option>
+    </select>
+  </div>
+  <div class="toolbar-group">
+    <button class="btn btn-secondary" onclick="openUploadModal()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      Upload CSV / Excel
+    </button>
+    <button class="btn btn-primary" onclick="openStudentModal()">+ Add Student</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Student Name</th>
+          <th>Mobile Number</th>
+          <th>Student ID</th>
+          <th>Groups</th>
+          <th>Status</th>
+          <th>Added</th>
+          <th style="text-align:right;">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="students-tbody">
+        <tr><td colspan="7" class="empty-state">Loading student records…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="pagination">
+    <span id="students-page-info">Showing 0 records</span>
+    <div class="toolbar-group">
+      <button class="btn btn-secondary btn-sm" id="btn-prev" onclick="changePage(-1)">Previous</button>
+      <button class="btn btn-secondary btn-sm" id="btn-next" onclick="changePage(1)">Next</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add / Edit Student Modal -->
+<div class="modal-backdrop" id="student-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="student-modal-title">Add Student Contact</h3>
+      <button class="modal-close" onclick="BSMS.closeModal('student-modal')">&times;</button>
+    </div>
+    <form id="student-form" onsubmit="saveStudent(event)">
+      <div class="modal-body">
+        <input type="hidden" id="edit-student-id" />
+        <div class="form-group">
+          <label class="form-label" for="s-name">Student Name *</label>
+          <input class="form-control" id="s-name" required placeholder="e.g. Rahim Uddin" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="s-mobile">Mobile Number *</label>
+          <input class="form-control mono" id="s-mobile" required placeholder="01712345678 or +8801712345678" />
+          <div class="form-help">Supports 01XXXXXXXXX, 8801XXXXXXXXX, or +8801XXXXXXXXX. Stored normalized as 8801XXXXXXXXX.</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="s-sid">Student ID (Optional)</label>
+          <input class="form-control" id="s-sid" placeholder="e.g. CSE-2026-001" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Assign Contact Groups</label>
+          <div id="s-groups-checkboxes" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;max-height:140px;overflow-y:auto;padding:8px;border:1px solid var(--border);border-radius:8px;"></div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="s-optout" />
+          Opted out (exclude this student from SMS campaigns)
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="BSMS.closeModal('student-modal')">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="btn-save-student">Save Student</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- CSV / Excel Upload & Preview Modal -->
+<div class="modal-backdrop" id="upload-modal">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3>Import Students from CSV / Excel (.xlsx)</h3>
+      <button class="modal-close" onclick="BSMS.closeModal('upload-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div id="upload-step-1">
+        <div class="dropzone" id="dropzone" onclick="document.getElementById('upload-file-input').click()">
+          <div style="font-weight:700;font-size:15px;margin-bottom:4px;">Click to select or drag &amp; drop a .csv or .xlsx file</div>
+          <div class="text-muted" style="font-size:12.5px;">Columns such as Name, Mobile Number, Student ID, and Group will be mapped before importing. Max 5 MB.</div>
+          <input type="file" id="upload-file-input" accept=".csv,.xlsx" style="display:none;" onchange="handleFileSelected(event)" />
+        </div>
+        <div id="selected-file-label" class="mt-2 text-muted" style="font-size:12.5px;"></div>
+      </div>
+
+      <div id="upload-step-2" style="display:none;" class="mt-3">
+        <div class="card" style="box-shadow:none;background:#f8fafc;">
+          <div class="card-body">
+            <div style="font-weight:700;margin-bottom:10px;">Map File Columns</div>
+            <div class="form-row">
+              <div class="form-group mb-0">
+                <label class="form-label">Mobile Number *</label>
+                <select id="map-mobile" class="form-select" onchange="rePreviewUpload()"></select>
+              </div>
+              <div class="form-group mb-0">
+                <label class="form-label">Student Name</label>
+                <select id="map-name" class="form-select" onchange="rePreviewUpload()"></select>
+              </div>
+              <div class="form-group mb-0">
+                <label class="form-label">Student ID</label>
+                <select id="map-sid" class="form-select" onchange="rePreviewUpload()"></select>
+              </div>
+              <div class="form-group mb-0">
+                <label class="form-label">Group Column</label>
+                <select id="map-group" class="form-select" onchange="rePreviewUpload()"></select>
+              </div>
+            </div>
+            <div class="form-row mt-3">
+              <div class="form-group mb-0">
+                <label class="form-label">Also assign all imported students to group (Optional)</label>
+                <select id="upload-default-group" class="form-select">
+                  <option value="">— None —</option>
+                </select>
+              </div>
+              <div class="form-group mb-0" style="display:flex;align-items:flex-end;">
+                <label class="checkbox-row" style="padding-bottom:8px;">
+                  <input type="checkbox" id="upload-create-groups" checked />
+                  Auto-create groups listed in file
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stats-grid mt-3" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px;">
+          <div class="stat-card" style="padding:12px;">
+            <span class="stat-label">Total Rows</span>
+            <span class="stat-value" style="font-size:20px;" id="pv-total">0</span>
+          </div>
+          <div class="stat-card" style="padding:12px;border-color:#a7f3d0;background:#ecfdf5;">
+            <span class="stat-label" style="color:#065f46;">Ready to Import</span>
+            <span class="stat-value" style="font-size:20px;color:#059669;" id="pv-valid">0</span>
+          </div>
+          <div class="stat-card" style="padding:12px;border-color:#fde68a;background:#fffbeb;">
+            <span class="stat-label" style="color:#92400e;">Duplicates Skipped</span>
+            <span class="stat-value" style="font-size:20px;color:#d97706;" id="pv-dup">0</span>
+          </div>
+          <div class="stat-card" style="padding:12px;border-color:#fecaca;background:#fef2f2;">
+            <span class="stat-label" style="color:#991b1b;">Invalid Rejected</span>
+            <span class="stat-value" style="font-size:20px;color:#dc2626;" id="pv-invalid">0</span>
+          </div>
+        </div>
+
+        <div id="pv-invalid-section" style="display:none;" class="mb-3">
+          <div class="alert alert-danger mb-0">
+            <strong>Invalid records detected (will NOT be imported):</strong>
+            <div id="pv-invalid-list" style="margin-top:6px;max-height:110px;overflow-y:auto;font-size:12px;"></div>
+          </div>
+        </div>
+
+        <div id="pv-dup-section" style="display:none;" class="mb-3">
+          <div class="alert alert-warning mb-0">
+            <strong>Duplicate numbers detected (will be skipped):</strong>
+            <div id="pv-dup-list" style="margin-top:6px;max-height:95px;overflow-y:auto;font-size:12px;"></div>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="border:1px solid var(--border);border-radius:8px;max-height:220px;overflow-y:auto;">
+          <table class="data-table">
+            <thead>
+              <tr><th>Row</th><th>Name</th><th>Normalized Mobile</th><th>Student ID</th><th>Group</th></tr>
+            </thead>
+            <tbody id="pv-valid-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="upload-summary-box" style="display:none;" class="alert alert-success mt-3"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="BSMS.closeModal('upload-modal')">Close</button>
+      <button type="button" class="btn btn-primary" id="btn-confirm-import" style="display:none;" onclick="confirmImport()">Confirm &amp; Import</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let allGroups = [];
+let currentPage = 1;
+let totalPages = 1;
+let selectedFile = null;
+let searchTimer = null;
+
+async function initPage() {
+  await loadGroups();
+  await loadStudents();
+
+  document.getElementById('student-search').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { currentPage = 1; loadStudents(); }, 260);
+  });
+  document.getElementById('student-group-filter').addEventListener('change', () => { currentPage = 1; loadStudents(); });
+  document.getElementById('student-optout-filter').addEventListener('change', () => { currentPage = 1; loadStudents(); });
+
+  const dz = document.getElementById('dropzone');
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault();
+    dz.classList.remove('dragover');
+    if (e.dataTransfer.files.length) {
+      selectedFile = e.dataTransfer.files[0];
+      document.getElementById('selected-file-label').textContent = 'Selected: ' + selectedFile.name;
+      runPreview(false);
+    }
+  });
+}
+
+async function loadGroups() {
+  const data = await BSMS.apiFetch('/api/groups');
+  allGroups = data.items || [];
+  const opts = '<option value="">All Groups</option>' + allGroups.map(g => `<option value="${g.id}">${BSMS.esc(g.name)} (${g.contact_count})</option>`).join('');
+  document.getElementById('student-group-filter').innerHTML = opts;
+  document.getElementById('upload-default-group').innerHTML = '<option value="">— None —</option>' + allGroups.map(g => `<option value="${g.id}">${BSMS.esc(g.name)}</option>`).join('');
+}
+
+async function loadStudents() {
+  const search = document.getElementById('student-search').value.trim();
+  const groupId = document.getElementById('student-group-filter').value;
+  const optout = document.getElementById('student-optout-filter').value;
+  const params = new URLSearchParams({ page: currentPage, page_size: 25 });
+  if (search) params.set('search', search);
+  if (groupId) params.set('group_id', groupId);
+  if (optout) params.set('opted_out', optout);
+
+  try {
+    const data = await BSMS.apiFetch('/api/students?' + params.toString());
+    totalPages = data.total_pages;
+    const tbody = document.getElementById('students-tbody');
+    if (!data.items.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="empty-state"><strong>No students found</strong>Add students manually or upload a CSV / Excel file.</td></tr>';
+    } else {
+      tbody.innerHTML = data.items.map(s => `
+        <tr>
+          <td style="font-weight:600;">${BSMS.esc(s.name)}</td>
+          <td class="mono">${BSMS.esc(s.mobile_display)}</td>
+          <td class="text-muted">${BSMS.esc(s.student_id || '—')}</td>
+          <td>
+            <div class="tag-list">
+              ${s.groups.length ? s.groups.map(g => `<span class="pill pill-accent" style="padding:2px 8px;font-size:11px;">${BSMS.esc(g.name)}</span>`).join('') : '<span class="text-muted">—</span>'}
+            </div>
+          </td>
+          <td>${s.opted_out ? '<span class="pill pill-danger">Opted Out</span>' : '<span class="pill pill-success">Active</span>'}</td>
+          <td class="text-muted">${BSMS.esc(s.created_at_display)}</td>
+          <td style="text-align:right;white-space:nowrap;">
+            <button class="btn btn-secondary btn-sm" onclick='openStudentModal(${JSON.stringify(s).replace(/'/g, "&#39;")})'>Edit</button>
+            <button class="btn btn-danger-outline btn-sm" onclick="deleteStudent(${s.id}, '${BSMS.esc(s.name).replace(/'/g, "\\'")}')">Delete</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+    document.getElementById('students-page-info').textContent = `Page ${data.page} of ${data.total_pages} • ${BSMS.formatNumber(data.total)} total students`;
+    document.getElementById('btn-prev').disabled = data.page <= 1;
+    document.getElementById('btn-next').disabled = data.page >= data.total_pages;
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+function changePage(delta) {
+  const next = currentPage + delta;
+  if (next >= 1 && next <= totalPages) {
+    currentPage = next;
+    loadStudents();
+  }
+}
+
+function openStudentModal(student) {
+  const box = document.getElementById('s-groups-checkboxes');
+  const selectedIds = new Set(student ? student.group_ids : []);
+  box.innerHTML = allGroups.length
+    ? allGroups.map(g => `<label class="checkbox-row"><input type="checkbox" class="s-group-cb" value="${g.id}" ${selectedIds.has(g.id) ? 'checked' : ''} /> ${BSMS.esc(g.name)}</label>`).join('')
+    : '<span class="text-muted" style="font-size:12px;">No groups yet. Create one in Contact Groups.</span>';
+
+  document.getElementById('student-modal-title').textContent = student ? 'Edit Student Contact' : 'Add Student Contact';
+  document.getElementById('edit-student-id').value = student ? student.id : '';
+  document.getElementById('s-name').value = student ? student.name : '';
+  document.getElementById('s-mobile').value = student ? student.mobile_number : '';
+  document.getElementById('s-sid').value = student ? (student.student_id || '') : '';
+  document.getElementById('s-optout').checked = student ? !!student.opted_out : false;
+  BSMS.openModal('student-modal');
+}
+
+async function saveStudent(e) {
+  e.preventDefault();
+  const id = document.getElementById('edit-student-id').value;
+  const groupIds = Array.from(document.querySelectorAll('.s-group-cb:checked')).map(cb => Number(cb.value));
+  const payload = {
+    name: document.getElementById('s-name').value.trim(),
+    mobile_number: document.getElementById('s-mobile').value.trim(),
+    student_id: document.getElementById('s-sid').value.trim() || null,
+    group_ids: groupIds,
+    opted_out: document.getElementById('s-optout').checked,
+  };
+  const btn = document.getElementById('btn-save-student');
+  btn.disabled = true;
+  try {
+    if (id) {
+      await BSMS.apiFetch('/api/students/' + id, { method: 'PUT', json: payload });
+      BSMS.toast('Student updated.', 'success');
+    } else {
+      await BSMS.apiFetch('/api/students', { method: 'POST', json: payload });
+      BSMS.toast('Student added.', 'success');
+    }
+    BSMS.closeModal('student-modal');
+    await loadGroups();
+    await loadStudents();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteStudent(id, name) {
+  if (!confirm(`Delete student "${name}"? This cannot be undone.`)) return;
+  try {
+    await BSMS.apiFetch('/api/students/' + id, { method: 'DELETE' });
+    BSMS.toast('Student deleted.', 'success');
+    await loadGroups();
+    await loadStudents();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+function openUploadModal() {
+  selectedFile = null;
+  document.getElementById('upload-file-input').value = '';
+  document.getElementById('selected-file-label').textContent = '';
+  document.getElementById('upload-step-2').style.display = 'none';
+  document.getElementById('upload-summary-box').style.display = 'none';
+  document.getElementById('btn-confirm-import').style.display = 'none';
+  BSMS.openModal('upload-modal');
+}
+
+function handleFileSelected(e) {
+  if (!e.target.files.length) return;
+  selectedFile = e.target.files[0];
+  document.getElementById('selected-file-label').textContent = 'Selected: ' + selectedFile.name;
+  runPreview(false);
+}
+
+function getMappingFromUI() {
+  return {
+    mobile_number: document.getElementById('map-mobile').value,
+    name: document.getElementById('map-name').value,
+    student_id: document.getElementById('map-sid').value,
+    group: document.getElementById('map-group').value,
+  };
+}
+
+function fillSelect(id, headers, selected) {
+  const el = document.getElementById(id);
+  el.innerHTML = '<option value="">— Skip —</option>' + headers.map(h => `<option value="${BSMS.esc(h)}" ${h === selected ? 'selected' : ''}>${BSMS.esc(h)}</option>`).join('');
+}
+
+async function runPreview(useCurrentMapping) {
+  if (!selectedFile) return;
+  const fd = new FormData();
+  fd.append('file', selectedFile);
+  if (useCurrentMapping) {
+    fd.append('mapping_json', JSON.stringify(getMappingFromUI()));
+  }
+  document.getElementById('upload-summary-box').style.display = 'none';
+  try {
+    const res = await BSMS.apiFetch('/api/students/upload-preview', { method: 'POST', body: fd });
+    document.getElementById('upload-step-2').style.display = 'block';
+    fillSelect('map-mobile', res.headers, res.mapping.mobile_number);
+    fillSelect('map-name', res.headers, res.mapping.name);
+    fillSelect('map-sid', res.headers, res.mapping.student_id);
+    fillSelect('map-group', res.headers, res.mapping.group);
+
+    document.getElementById('pv-total').textContent = res.total_rows;
+    document.getElementById('pv-valid').textContent = res.valid_count;
+    document.getElementById('pv-dup').textContent = res.duplicate_count;
+    document.getElementById('pv-invalid').textContent = res.invalid_count;
+
+    const invBox = document.getElementById('pv-invalid-section');
+    if (res.invalid_count > 0) {
+      invBox.style.display = 'block';
+      document.getElementById('pv-invalid-list').innerHTML = res.invalid_preview.map(r => `Row ${r.row}: <code>${BSMS.esc(r.mobile_number || '(empty)')}</code> — ${BSMS.esc(r.reason)}`).join('<br>');
+    } else invBox.style.display = 'none';
+
+    const dupBox = document.getElementById('pv-dup-section');
+    if (res.duplicate_count > 0) {
+      dupBox.style.display = 'block';
+      document.getElementById('pv-dup-list').innerHTML = res.duplicate_preview.map(r => `Row ${r.row}: <code>${BSMS.esc(r.mobile_number)}</code> — ${BSMS.esc(r.reason)}`).join('<br>');
+    } else dupBox.style.display = 'none';
+
+    const validBody = document.getElementById('pv-valid-tbody');
+    validBody.innerHTML = res.valid_preview.length
+      ? res.valid_preview.map(r => `<tr><td>${BSMS.esc(r.row)}</td><td>${BSMS.esc(r.name)}</td><td class="mono">${BSMS.esc(r.mobile_number)}</td><td>${BSMS.esc(r.student_id || '—')}</td><td>${BSMS.esc(r.group || '—')}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="empty-state">No valid new records to import.</td></tr>';
+
+    const confirmBtn = document.getElementById('btn-confirm-import');
+    confirmBtn.style.display = res.valid_count > 0 ? 'inline-flex' : 'none';
+    confirmBtn.textContent = `Confirm & Import ${res.valid_count} Student${res.valid_count === 1 ? '' : 's'}`;
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+function rePreviewUpload() {
+  runPreview(true);
+}
+
+async function confirmImport() {
+  if (!selectedFile) return;
+  const btn = document.getElementById('btn-confirm-import');
+  btn.disabled = true;
+  btn.textContent = 'Importing…';
+
+  const fd = new FormData();
+  fd.append('file', selectedFile);
+  fd.append('mapping_json', JSON.stringify(getMappingFromUI()));
+  fd.append('default_group_id', document.getElementById('upload-default-group').value);
+  fd.append('create_missing_groups', document.getElementById('upload-create-groups').checked ? 'true' : 'false');
+
+  try {
+    const res = await BSMS.apiFetch('/api/students/upload-confirm', { method: 'POST', body: fd });
+    const box = document.getElementById('upload-summary-box');
+    box.style.display = 'block';
+    box.innerHTML = `<strong>Import Complete!</strong> Imported <strong>${res.imported_count}</strong> students. Skipped <strong>${res.skipped_duplicate_count}</strong> duplicates and rejected <strong>${res.skipped_invalid_count}</strong> invalid numbers.`;
+    btn.style.display = 'none';
+    BSMS.toast(`Imported ${res.imported_count} students.`, 'success');
+    await loadGroups();
+    await loadStudents();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+    btn.disabled = false;
+  }
+}
+
+initPage();
+</script>
+{% endblock %}

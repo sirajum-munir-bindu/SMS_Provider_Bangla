@@ -1,0 +1,357 @@
+{% extends "base.html" %}
+{% block content %}
+{% if sms_dry_run %}
+<div class="alert alert-warning">
+  <strong>Test / Dry-Run Mode is active.</strong> Campaigns created right now will simulate submission safely without calling Alpha SMS or charging balance. Change this in <a href="/settings" style="font-weight:700;">Settings</a> when ready for live sends.
+</div>
+{% elif not alpha_sms_configured %}
+<div class="alert alert-danger">
+  <strong>Alpha SMS API is not configured.</strong> Set <code>ALPHA_SMS_API_KEY</code> and <code>ALPHA_SMS_API_URL</code> or switch to Dry-Run mode in Settings.
+</div>
+{% endif %}
+
+<div class="grid-campaign">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Compose Bengali SMS Campaign</h2>
+        <p class="card-subtitle">Unicode Bengali SMS supported • Exact UCS-2 (70 / 67) &amp; GSM-7 (160 / 153) segmentation</p>
+      </div>
+    </div>
+    <div class="card-body">
+      <form id="campaign-form" onsubmit="event.preventDefault(); openConfirmModal();">
+        <div class="form-group">
+          <label class="form-label" for="c-name">Campaign Name *</label>
+          <input class="form-control" id="c-name" required maxlength="200" placeholder="e.g. Training Reminder — Spring 2026" />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="c-group">Target Audience *</label>
+            <select class="form-select" id="c-group" onchange="recalcSms()">
+              <option value="">All Active Students</option>
+            </select>
+            <div class="form-help">Opted-out students are automatically excluded.</div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="c-content-id">Alpha SMS Content ID (Optional)</label>
+            <input class="form-control" id="c-content-id" placeholder="Leave blank unless required by template" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <label class="form-label mb-0" for="c-message">Bengali SMS Message *</label>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px;font-size:11.5px;" onclick="insertSampleBangla()">Insert Sample</button>
+          </div>
+          <textarea class="form-control bn-text" id="c-message" required placeholder="আপনার বাংলা বার্তা এখানে লিখুন…" oninput="onMessageInput()"></textarea>
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:12px;">
+            <span id="calc-encoding-badge" class="pill pill-neutral">GSM-7</span>
+            <span class="text-muted" id="calc-detail">0 characters • 0 segment(s) • 160 remaining</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Delivery Mode</label>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;">
+            <label class="checkbox-row">
+              <input type="radio" name="c-mode" value="send_now" checked onchange="toggleScheduleInput()" />
+              <strong>Send Now</strong>
+            </label>
+            <label class="checkbox-row">
+              <input type="radio" name="c-mode" value="schedule" onchange="toggleScheduleInput()" />
+              <strong>Schedule Later ({{ timezone_label }})</strong>
+            </label>
+            <label class="checkbox-row">
+              <input type="radio" name="c-mode" value="draft" onchange="toggleScheduleInput()" />
+              Save as Draft
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group" id="schedule-box" style="display:none;">
+          <label class="form-label" for="c-schedule">Schedule Date &amp; Time ({{ timezone_label }}) *</label>
+          <input type="datetime-local" class="form-control" id="c-schedule" style="max-width:290px;" />
+          <div class="form-help">Stored in UTC and automatically displayed in Bangladesh local time (UTC+6).</div>
+        </div>
+
+        <div style="display:flex;gap:10px;align-items:center;margin-top:20px;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary btn-lg" id="btn-review-campaign">
+            Review &amp; Continue
+          </button>
+          <span class="text-muted" style="font-size:12px;">Duplicate-send idempotency token auto-generated per submission.</span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Right Panel: Live Preview & Cost Estimator -->
+  <div style="display:flex;flex-direction:column;gap:18px;">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Live Bengali Preview</h2>
+        <span class="pill pill-accent" id="preview-mode-pill">Preview</span>
+      </div>
+      <div class="card-body">
+        <div class="phone-preview">
+          <div class="phone-notch"></div>
+          <div class="phone-screen">
+            <div class="phone-sender">Alpha SMS • Student Alert</div>
+            <div class="sms-bubble bn-text" id="phone-bubble">আপনার বার্তার প্রিভিউ এখানে দেখা যাবে…</div>
+          </div>
+        </div>
+
+        <div class="metric-strip">
+          <div class="metric-box">
+            <div class="val" id="m-recipients">0</div>
+            <div class="lbl">Recipients</div>
+          </div>
+          <div class="metric-box">
+            <div class="val" id="m-segments">0</div>
+            <div class="lbl">Segments / SMS</div>
+          </div>
+          <div class="metric-box">
+            <div class="val" id="m-total-units">0</div>
+            <div class="lbl">Total Segments</div>
+          </div>
+        </div>
+
+        <div class="mt-3" id="m-cost-row" style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid var(--border);display:flex;justify-content:space-between;font-size:13px;">
+          <span class="text-muted">Estimated Cost</span>
+          <strong id="m-cost">Configure rate in Settings</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-body" style="font-size:12.5px;color:var(--text-secondary);">
+        <strong style="display:block;color:var(--text);margin-bottom:6px;">Unicode Segmentation Rule</strong>
+        <ul style="margin:0;padding-left:18px;line-height:1.7;">
+          <li>Bengali text uses <strong>UCS-2 / Unicode</strong> encoding.</li>
+          <li><strong>1 part:</strong> up to 70 characters.</li>
+          <li><strong>Multi-part:</strong> 67 characters per SMS segment.</li>
+          <li>Even a single Bengali character or emoji switches the entire message to Unicode.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Confirmation Modal -->
+<div class="modal-backdrop" id="confirm-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="confirm-title">Confirm SMS Campaign</h3>
+      <button class="modal-close" onclick="BSMS.closeModal('confirm-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div id="confirm-warning-box" class="alert alert-warning mb-3"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13px;margin-bottom:14px;">
+        <div><span class="text-muted">Campaign:</span><br><strong id="cf-name"></strong></div>
+        <div><span class="text-muted">Audience:</span><br><strong id="cf-group"></strong></div>
+        <div><span class="text-muted">Recipients:</span><br><strong id="cf-recipients"></strong></div>
+        <div><span class="text-muted">SMS Segments:</span><br><strong id="cf-segments"></strong></div>
+      </div>
+      <div class="form-label">Message Preview</div>
+      <div class="sms-bubble bn-text" id="cf-message" style="background:#f8fafc;"></div>
+
+      <div id="cf-real-confirm-wrap" style="display:none;margin-top:14px;">
+        <label class="checkbox-row">
+          <input type="checkbox" id="cf-real-check" />
+          <span>I confirm these recipients have consented and want to send <strong>real SMS</strong> via Alpha SMS.</span>
+        </label>
+      </div>
+
+      <div id="cf-progress-wrap" style="display:none;margin-top:16px;">
+        <div style="font-size:12.5px;font-weight:600;margin-bottom:6px;" id="cf-progress-text">Submitting batch…</div>
+        <div class="progress"><div class="progress-bar" id="cf-progress-bar" style="width:15%;"></div></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" id="btn-cf-cancel" onclick="BSMS.closeModal('confirm-modal')">Back to Edit</button>
+      <button type="button" class="btn btn-primary" id="btn-cf-submit" onclick="submitCampaign()">Confirm &amp; Execute</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const IS_DRY_RUN = {{ 'true' if sms_dry_run else 'false' }};
+let idempotencyKey = generateKey();
+let lastCalc = { recipient_count: 0, segments: 0, estimated_cost: null, encoding: 'GSM-7' };
+let calcTimer = null;
+
+function generateKey() {
+  return 'cmp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+async function initCampaignPage() {
+  const data = await BSMS.apiFetch('/api/groups');
+  const sel = document.getElementById('c-group');
+  sel.innerHTML = `<option value="">All Active Students (${data.total_active_students})</option>` +
+    (data.items || []).map(g => `<option value="${g.id}">${BSMS.esc(g.name)} (${g.contact_count})</option>`).join('');
+  await recalcSms();
+}
+
+function insertSampleBangla() {
+  document.getElementById('c-message').value =
+    'প্রিয় শিক্ষার্থী, আগামীকাল সকাল ১০টায় আপনার নির্ধারিত প্রশিক্ষণ কার্যক্রম অনুষ্ঠিত হবে। সময়মতো উপস্থিত থাকার জন্য অনুরোধ করা হলো।';
+  onMessageInput();
+}
+
+function toggleScheduleInput() {
+  const mode = document.querySelector('input[name="c-mode"]:checked').value;
+  document.getElementById('schedule-box').style.display = mode === 'schedule' ? 'block' : 'none';
+}
+
+function onMessageInput() {
+  const msg = document.getElementById('c-message').value;
+  document.getElementById('phone-bubble').textContent = msg || 'আপনার বার্তার প্রিভিউ এখানে দেখা যাবে…';
+  clearTimeout(calcTimer);
+  calcTimer = setTimeout(recalcSms, 160);
+}
+
+async function recalcSms() {
+  const msg = document.getElementById('c-message').value;
+  const groupId = document.getElementById('c-group').value;
+  const qs = groupId ? '?group_id=' + encodeURIComponent(groupId) : '';
+  try {
+    const res = await BSMS.apiFetch('/api/campaigns/calculate' + qs, {
+      method: 'POST',
+      json: { message: msg },
+    });
+    lastCalc = res;
+    const encBadge = document.getElementById('calc-encoding-badge');
+    encBadge.textContent = res.encoding === 'UNICODE' ? 'UNICODE (Bangla/UCS-2)' : 'GSM-7 (English)';
+    encBadge.className = res.encoding === 'UNICODE' ? 'pill pill-info' : 'pill pill-neutral';
+
+    document.getElementById('calc-detail').textContent =
+      `${res.character_count} chars (${res.unit_count} units) • ${res.segments} segment(s) • ${res.remaining_in_segment} left in part`;
+    document.getElementById('m-recipients').textContent = BSMS.formatNumber(res.recipient_count);
+    document.getElementById('m-segments').textContent = res.segments;
+    document.getElementById('m-total-units').textContent = BSMS.formatNumber(res.recipient_count * res.segments);
+    document.getElementById('m-cost').textContent = res.estimated_cost ? `৳ ${res.estimated_cost}` : 'Not configured (Settings)';
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function openConfirmModal() {
+  const name = document.getElementById('c-name').value.trim();
+  const msg = document.getElementById('c-message').value.trim();
+  const mode = document.querySelector('input[name="c-mode"]:checked').value;
+  const groupSel = document.getElementById('c-group');
+  const groupLabel = groupSel.options[groupSel.selectedIndex].text;
+
+  if (!name || !msg) {
+    BSMS.toast('Please fill campaign name and message.', 'warning');
+    return;
+  }
+  if (lastCalc.recipient_count <= 0) {
+    BSMS.toast('Selected group has 0 active student recipients.', 'error');
+    return;
+  }
+  if (mode === 'schedule' && !document.getElementById('c-schedule').value) {
+    BSMS.toast('Please select a schedule date and time (Asia/Dhaka).', 'warning');
+    return;
+  }
+
+  document.getElementById('cf-name').textContent = name;
+  document.getElementById('cf-group').textContent = groupLabel;
+  document.getElementById('cf-recipients').textContent = BSMS.formatNumber(lastCalc.recipient_count);
+  document.getElementById('cf-segments').textContent = `${lastCalc.segments} (${lastCalc.encoding})`;
+  document.getElementById('cf-message').textContent = msg;
+  document.getElementById('cf-progress-wrap').style.display = 'none';
+  document.getElementById('cf-real-check').checked = false;
+
+  const warn = document.getElementById('confirm-warning-box');
+  const realWrap = document.getElementById('cf-real-confirm-wrap');
+  const submitBtn = document.getElementById('btn-cf-submit');
+
+  if (mode === 'draft') {
+    warn.className = 'alert alert-info mb-3';
+    warn.textContent = 'This campaign will be saved as a Draft. No messages will be sent yet.';
+    realWrap.style.display = 'none';
+    submitBtn.textContent = 'Save Draft';
+    submitBtn.className = 'btn btn-primary';
+  } else if (IS_DRY_RUN) {
+    warn.className = 'alert alert-warning mb-3';
+    warn.innerHTML = '<strong>Dry-Run / Test Mode:</strong> Messages will be processed as simulated submissions. No real SMS will be dispatched.';
+    realWrap.style.display = 'none';
+    submitBtn.textContent = mode === 'schedule' ? 'Schedule Test Campaign' : 'Run Dry-Run Campaign';
+    submitBtn.className = 'btn btn-primary';
+  } else {
+    warn.className = 'alert alert-danger mb-3';
+    warn.innerHTML = `<strong>LIVE SMS WARNING:</strong> You are about to ${mode === 'schedule' ? 'schedule' : 'send'} real Bengali SMS to <strong>${lastCalc.recipient_count}</strong> recipients via Alpha SMS.`;
+    realWrap.style.display = 'block';
+    submitBtn.textContent = mode === 'schedule' ? 'Confirm & Schedule LIVE' : 'Confirm & Send LIVE SMS';
+    submitBtn.className = 'btn btn-danger';
+  }
+
+  BSMS.openModal('confirm-modal');
+}
+
+async function submitCampaign() {
+  const mode = document.querySelector('input[name="c-mode"]:checked').value;
+  const needsRealConfirm = mode !== 'draft' && !IS_DRY_RUN;
+  if (needsRealConfirm && !document.getElementById('cf-real-check').checked) {
+    BSMS.toast('Please tick the confirmation checkbox before sending real SMS.', 'warning');
+    return;
+  }
+
+  const submitBtn = document.getElementById('btn-cf-submit');
+  const cancelBtn = document.getElementById('btn-cf-cancel');
+  submitBtn.disabled = true;
+  cancelBtn.disabled = true;
+  document.getElementById('cf-progress-wrap').style.display = 'block';
+  document.getElementById('cf-progress-text').textContent = 'Creating campaign & queueing recipients…';
+
+  const groupVal = document.getElementById('c-group').value;
+  const payload = {
+    campaign_name: document.getElementById('c-name').value.trim(),
+    message_content: document.getElementById('c-message').value.trim(),
+    group_id: groupVal ? Number(groupVal) : null,
+    content_id: document.getElementById('c-content-id').value.trim() || null,
+    mode,
+    scheduled_local: mode === 'schedule' ? document.getElementById('c-schedule').value : null,
+    is_dry_run: IS_DRY_RUN,
+    idempotency_key: idempotencyKey,
+    confirm_real_send: needsRealConfirm ? true : false,
+  };
+
+  try {
+    const res = await BSMS.apiFetch('/api/campaigns', { method: 'POST', json: payload });
+    const cid = res.campaign.id;
+
+    // For Send Now with remaining pending batches, continue automatically until complete
+    if (mode === 'send_now' && res.batch_result && res.batch_result.remaining > 0) {
+      let remaining = res.batch_result.remaining;
+      const total = res.campaign.total_recipients;
+      while (remaining > 0) {
+        const done = total - remaining;
+        const pct = Math.max(10, Math.round((done / total) * 100));
+        document.getElementById('cf-progress-bar').style.width = pct + '%';
+        document.getElementById('cf-progress-text').textContent = `Processing batch… ${done}/${total} completed`;
+        const nextBatch = await BSMS.apiFetch(`/api/campaigns/${cid}/process-batch`, { method: 'POST' });
+        remaining = nextBatch.remaining;
+        if (nextBatch.processed === 0) break;
+      }
+    }
+
+    document.getElementById('cf-progress-bar').style.width = '100%';
+    BSMS.toast('Campaign created successfully!', 'success');
+    idempotencyKey = generateKey();
+    window.location.href = '/campaigns/' + cid;
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+    submitBtn.disabled = false;
+    cancelBtn.disabled = false;
+    document.getElementById('cf-progress-wrap').style.display = 'none';
+  }
+}
+
+initCampaignPage();
+</script>
+{% endblock %}

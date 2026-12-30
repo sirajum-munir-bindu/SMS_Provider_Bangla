@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Login — {{ app_name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+</head>
+<body class="login-page">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="brand-mark" style="width:42px;height:42px;font-size:19px;">বা</div>
+      <div>
+        <div style="font-weight:800;font-size:16px;color:#0f172a;">{{ app_name }}</div>
+        <div style="font-size:12px;color:#64748b;">Bulk Bengali SMS Portal • Alpha SMS</div>
+      </div>
+    </div>
+
+    <h1>Admin Sign In</h1>
+    <p class="lead">Sign in with your administrator credentials to manage students and SMS campaigns.</p>
+
+    {% if error %}
+      <div class="alert alert-danger">{{ error }}</div>
+    {% endif %}
+
+    {% if not env_admin_configured %}
+      <div class="alert alert-warning">
+        Set <code>ADMIN_EMAIL</code> and <code>ADMIN_PASSWORD</code> environment variables to bootstrap the initial admin account.
+      </div>
+    {% endif %}
+
+    <form method="post" action="/login">
+      <div class="form-group">
+        <label class="form-label" for="email">Email Address</label>
+        <input class="form-control" id="email" name="email" type="email" value="{{ email }}" placeholder="admin@institution.edu.bd" required autofocus />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <input class="form-control" id="password" name="password" type="password" placeholder="Enter your password" required />
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-lg" style="width:100%;margin-top:6px;">
+        Sign In to Dashboard
+      </button>
+    </form>
+
+    <div style="text-align:center;margin-top:20px;font-size:11.5px;color:#94a3b8;">
+      Protected admin portal • Encrypted session cookies
+    </div>
+  </div>
+</body>
+</html>

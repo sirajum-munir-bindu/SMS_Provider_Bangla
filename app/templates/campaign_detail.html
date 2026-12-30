@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <a href="/campaigns/history" class="btn btn-secondary btn-sm">&larr; Back to History</a>
+  <div class="toolbar-group">
+    <button class="btn btn-secondary btn-sm" id="btn-continue-batch" style="display:none;" onclick="continueBatch()">Process Remaining Batch</button>
+    <button class="btn btn-secondary btn-sm" id="btn-sync-dlr" onclick="syncDlr()">Sync Delivery Reports</button>
+    <button class="btn btn-danger-outline btn-sm" id="btn-retry-failed" style="display:none;" onclick="retryFailed()">Retry Eligible Failed</button>
+    <a class="btn btn-primary btn-sm" href="/api/reports/export?campaign_id={{ campaign_id }}">Export CSV</a>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:14px;">
+      <div>
+        <h2 style="margin:0;font-size:19px;" id="cd-title">Loading campaign…</h2>
+        <div class="text-muted" style="font-size:12.5px;margin-top:3px;" id="cd-meta"></div>
+      </div>
+      <div id="cd-status-wrap"></div>
+    </div>
+
+    <div class="sms-bubble bn-text" id="cd-message" style="background:#f8fafc;margin-bottom:16px;"></div>
+
+    <div class="stats-grid" style="margin-bottom:0;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
+      <div class="stat-card" style="padding:12px;"><span class="stat-label">Total</span><span class="stat-value" style="font-size:21px;" id="cd-total">0</span></div>
+      <div class="stat-card" style="padding:12px;"><span class="stat-label">Submitted / Sent</span><span class="stat-value" style="font-size:21px;color:#0284c7;" id="cd-sent">0</span></div>
+      <div class="stat-card" style="padding:12px;"><span class="stat-label">Delivered</span><span class="stat-value" style="font-size:21px;color:#059669;" id="cd-delivered">0</span></div>
+      <div class="stat-card" style="padding:12px;"><span class="stat-label">Failed</span><span class="stat-value" style="font-size:21px;color:#dc2626;" id="cd-failed">0</span></div>
+      <div class="stat-card" style="padding:12px;"><span class="stat-label">Pending</span><span class="stat-value" style="font-size:21px;color:#d97706;" id="cd-pending">0</span></div>
+      <div class="stat-card" style="padding:12px;"><span class="stat-label">Unknown</span><span class="stat-value" style="font-size:21px;color:#64748b;" id="cd-unknown">0</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="alert alert-warning" id="cd-unknown-warning" style="display:none;">
+  Some messages have <strong>UNKNOWN</strong> delivery status (usually due to a post-connect timeout). To prevent duplicate SMS, they are <strong>excluded</strong> from automatic and manual retries. Please verify them in the Alpha SMS panel first.
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h3 class="card-title">Recipient Delivery Status</h3>
+    <div class="toolbar-group">
+      <input type="text" id="cd-search" class="form-control" style="width:190px;padding:6px 10px;" placeholder="Filter mobile…" oninput="cdPage=1;loadDetail();" />
+      <select id="cd-msg-status" class="form-select" style="width:150px;padding:6px 10px;" onchange="cdPage=1;loadDetail();">
+        <option value="">All Statuses</option>
+        <option value="PENDING">PENDING</option>
+        <option value="SUBMITTED">SUBMITTED</option>
+        <option value="SENT">SENT</option>
+        <option value="DELIVERED">DELIVERED</option>
+        <option value="FAILED">FAILED</option>
+        <option value="UNKNOWN">UNKNOWN</option>
+      </select>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Student</th>
+          <th>Mobile</th>
+          <th>Provider Req ID</th>
+          <th>Status</th>
+          <th>Retries</th>
+          <th>Submitted</th>
+          <th>Error / Note</th>
+        </tr>
+      </thead>
+      <tbody id="cd-tbody">
+        <tr><td colspan="7" class="empty-state">Loading recipients…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="pagination">
+    <span id="cd-page-info">—</span>
+    <div class="toolbar-group">
+      <button class="btn btn-secondary btn-sm" id="cd-prev" onclick="cdPage--;loadDetail();">Previous</button>
+      <button class="btn btn-secondary btn-sm" id="cd-next" onclick="cdPage++;loadDetail();">Next</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CAMPAIGN_ID = {{ campaign_id }};
+let cdPage = 1;
+
+async function loadDetail() {
+  const params = new URLSearchParams({ page: cdPage, page_size: 50 });
+  const st = document.getElementById('cd-msg-status').value;
+  const q = document.getElementById('cd-search').value.trim();
+  if (st) params.set('status_filter', st);
+  if (q) params.set('search', q);
+
+  try {
+    const data = await BSMS.apiFetch(`/api/campaigns/${CAMPAIGN_ID}?` + params.toString());
+    const c = data.campaign;
+    document.getElementById('cd-title').innerHTML = BSMS.esc(c.campaign_name) + (c.is_dry_run ? ' <span class="pill pill-warning" style="vertical-align:middle;">DRY RUN</span>' : '');
+    document.getElementById('cd-meta').textContent = `Group: ${c.group_name} • ${c.sms_segments} segment(s) • Created ${c.created_at_display} by ${c.created_by_email}`;
+    document.getElementById('cd-status-wrap').innerHTML = BSMS.statusBadge(c.status);
+    document.getElementById('cd-message').textContent = c.message_content;
+
+    document.getElementById('cd-total').textContent = c.total_recipients;
+    document.getElementById('cd-sent').textContent = c.submitted_count + c.sent_count;
+    document.getElementById('cd-delivered').textContent = c.delivered_count;
+    document.getElementById('cd-failed').textContent = c.failed_count;
+    document.getElementById('cd-pending').textContent = c.pending_count;
+    document.getElementById('cd-unknown').textContent = c.unknown_count;
+
+    document.getElementById('cd-unknown-warning').style.display = c.unknown_count > 0 ? 'block' : 'none';
+    document.getElementById('btn-retry-failed').style.display = c.failed_count > 0 ? 'inline-flex' : 'none';
+    document.getElementById('btn-continue-batch').style.display = (c.pending_count > 0 && c.status !== 'CANCELLED') ? 'inline-flex' : 'none';
+    document.getElementById('btn-sync-dlr').style.display = c.is_dry_run ? 'none' : 'inline-flex';
+
+    const tbody = document.getElementById('cd-tbody');
+    tbody.innerHTML = data.messages.length ? data.messages.map(m => `
+      <tr>
+        <td style="font-weight:600;">${BSMS.esc(m.student_name)}</td>
+        <td class="mono">${BSMS.esc(m.mobile_display)}</td>
+        <td class="mono text-muted">${BSMS.esc(m.provider_message_id)}</td>
+        <td>${BSMS.statusBadge(m.status)}</td>
+        <td>${m.retry_count}</td>
+        <td class="text-muted">${BSMS.esc(m.submitted_at_display)}</td>
+        <td class="text-danger" style="font-size:12px;max-width:240px;">${BSMS.esc(m.last_error || '')}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="7" class="empty-state">No recipient messages match your filter.</td></tr>';
+
+    const pg = data.pagination;
+    document.getElementById('cd-page-info').textContent = `Page ${pg.page} of ${pg.total_pages} • ${pg.total} messages`;
+    document.getElementById('cd-prev').disabled = pg.page <= 1;
+    document.getElementById('cd-next').disabled = pg.page >= pg.total_pages;
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+async function continueBatch() {
+  try {
+    const res = await BSMS.apiFetch(`/api/campaigns/${CAMPAIGN_ID}/process-batch`, { method: 'POST' });
+    BSMS.toast(`Processed ${res.processed} message(s). Remaining: ${res.remaining}.`, 'success');
+    await loadDetail();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+async function retryFailed() {
+  if (!confirm('Retry all eligible FAILED messages? UNKNOWN messages will NOT be retried.')) return;
+  try {
+    const res = await BSMS.apiFetch(`/api/campaigns/${CAMPAIGN_ID}/retry-failed`, { method: 'POST' });
+    BSMS.toast(`Queued ${res.queued_for_retry} failed message(s) for retry.`, 'success');
+    await loadDetail();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+async function syncDlr() {
+  try {
+    const res = await BSMS.apiFetch(`/api/reports/sync-dlr?campaign_id=${CAMPAIGN_ID}`, { method: 'POST' });
+    if (!res.ok) {
+      BSMS.toast(res.error || 'Could not sync delivery reports.', 'warning');
+    } else {
+      BSMS.toast(`Checked ${res.checked} message(s), updated ${res.updated}.`, 'success');
+    }
+    await loadDetail();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+loadDetail();
+</script>
+{% endblock %}

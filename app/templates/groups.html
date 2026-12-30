@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <div>
+    <p class="card-subtitle mb-0">Organize students into departments, batches, or event groups. One student can belong to multiple groups.</p>
+  </div>
+  <div class="toolbar-group">
+    <button class="btn btn-primary" onclick="openGroupModal()">+ Create Group</button>
+  </div>
+</div>
+
+<div class="alert alert-info">
+  <strong>Safe deletion enabled:</strong> Deleting a contact group only removes the group label and membership links — student phone numbers are <strong>never</strong> deleted.
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Group Name</th>
+          <th>Description</th>
+          <th>Total Contacts</th>
+          <th>Created</th>
+          <th style="text-align:right;">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="groups-tbody">
+        <tr><td colspan="5" class="empty-state">Loading contact groups…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Create / Edit Group Modal -->
+<div class="modal-backdrop" id="group-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="group-modal-title">Create Contact Group</h3>
+      <button class="modal-close" onclick="BSMS.closeModal('group-modal')">&times;</button>
+    </div>
+    <form onsubmit="saveGroup(event)">
+      <div class="modal-body">
+        <input type="hidden" id="edit-group-id" />
+        <div class="form-group">
+          <label class="form-label" for="g-name">Group Name *</label>
+          <input class="form-control" id="g-name" required placeholder="e.g. CSE Students, Spring 2026" />
+        </div>
+        <div class="form-group mb-0">
+          <label class="form-label" for="g-desc">Description (Optional)</label>
+          <textarea class="form-control" id="g-desc" rows="3" placeholder="Short note about who belongs in this group"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="BSMS.closeModal('group-modal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Group</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Manage Members / Move Modal -->
+<div class="modal-backdrop" id="members-modal">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 id="members-modal-title">Manage Group Members</h3>
+      <button class="modal-close" onclick="BSMS.closeModal('members-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="members-group-id" />
+      <div class="toolbar">
+        <input type="text" id="member-search" class="form-control" style="width:240px;" placeholder="Filter students…" oninput="loadMemberStudents()" />
+        <div class="toolbar-group">
+          <button class="btn btn-primary btn-sm" onclick="bulkMemberAction('add')">Add Selected</button>
+          <button class="btn btn-danger-outline btn-sm" onclick="bulkMemberAction('remove')">Remove Selected</button>
+          <select id="move-target-group" class="form-select" style="width:170px;"></select>
+          <button class="btn btn-secondary btn-sm" onclick="bulkMemberAction('move')">Move to Group</button>
+        </div>
+      </div>
+      <div class="table-wrap" style="max-height:320px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:36px;"><input type="checkbox" onclick="toggleAllMemberCbs(this)" /></th>
+              <th>Name</th>
+              <th>Mobile</th>
+              <th>Current Groups</th>
+            </tr>
+          </thead>
+          <tbody id="members-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="BSMS.closeModal('members-modal')">Done</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let groupsCache = [];
+
+async function loadGroups() {
+  try {
+    const data = await BSMS.apiFetch('/api/groups');
+    groupsCache = data.items || [];
+    const tbody = document.getElementById('groups-tbody');
+    if (!groupsCache.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-state"><strong>No groups created yet</strong>Create groups like CSE Students, EEE Students, or Spring 2026 to target campaigns.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = groupsCache.map(g => `
+      <tr>
+        <td style="font-weight:700;">${BSMS.esc(g.name)}</td>
+        <td class="text-muted">${BSMS.esc(g.description || '—')}</td>
+        <td><span class="pill pill-accent">${BSMS.formatNumber(g.contact_count)} contacts</span></td>
+        <td class="text-muted">${BSMS.esc(g.created_at_display)}</td>
+        <td style="text-align:right;white-space:nowrap;">
+          <button class="btn btn-secondary btn-sm" onclick="openMembersModal(${g.id}, '${BSMS.esc(g.name).replace(/'/g, "\\'")}')">Members</button>
+          <button class="btn btn-secondary btn-sm" onclick='openGroupModal(${JSON.stringify(g).replace(/'/g, "&#39;")})'>Edit</button>
+          <button class="btn btn-danger-outline btn-sm" onclick="deleteGroup(${g.id}, '${BSMS.esc(g.name).replace(/'/g, "\\'")}')">Delete</button>
+        </td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+function openGroupModal(group) {
+  document.getElementById('group-modal-title').textContent = group ? 'Edit Contact Group' : 'Create Contact Group';
+  document.getElementById('edit-group-id').value = group ? group.id : '';
+  document.getElementById('g-name').value = group ? group.name : '';
+  document.getElementById('g-desc').value = group ? (group.description || '') : '';
+  BSMS.openModal('group-modal');
+}
+
+async function saveGroup(e) {
+  e.preventDefault();
+  const id = document.getElementById('edit-group-id').value;
+  const payload = {
+    name: document.getElementById('g-name').value.trim(),
+    description: document.getElementById('g-desc').value.trim() || null,
+  };
+  try {
+    if (id) {
+      await BSMS.apiFetch('/api/groups/' + id, { method: 'PUT', json: payload });
+      BSMS.toast('Group updated.', 'success');
+    } else {
+      await BSMS.apiFetch('/api/groups', { method: 'POST', json: payload });
+      BSMS.toast('Group created.', 'success');
+    }
+    BSMS.closeModal('group-modal');
+    await loadGroups();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+async function deleteGroup(id, name) {
+  if (!confirm(`Delete group "${name}"? Students inside this group will NOT be deleted.`)) return;
+  try {
+    await BSMS.apiFetch('/api/groups/' + id, { method: 'DELETE' });
+    BSMS.toast('Group deleted safely. All student records preserved.', 'success');
+    await loadGroups();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+async function openMembersModal(groupId, groupName) {
+  document.getElementById('members-group-id').value = groupId;
+  document.getElementById('members-modal-title').textContent = 'Manage Members — ' + groupName;
+  document.getElementById('move-target-group').innerHTML = groupsCache
+    .filter(g => g.id !== groupId)
+    .map(g => `<option value="${g.id}">${BSMS.esc(g.name)}</option>`)
+    .join('') || '<option value="">No other group</option>';
+  BSMS.openModal('members-modal');
+  await loadMemberStudents();
+}
+
+async function loadMemberStudents() {
+  const search = document.getElementById('member-search').value.trim();
+  const params = new URLSearchParams({ page: 1, page_size: 100 });
+  if (search) params.set('search', search);
+  const data = await BSMS.apiFetch('/api/students?' + params.toString());
+  const tbody = document.getElementById('members-tbody');
+  tbody.innerHTML = data.items.length ? data.items.map(s => `
+    <tr>
+      <td><input type="checkbox" class="member-cb" value="${s.id}" /></td>
+      <td style="font-weight:600;">${BSMS.esc(s.name)}</td>
+      <td class="mono">${BSMS.esc(s.mobile_display)}</td>
+      <td>${s.groups.map(g => `<span class="pill pill-neutral" style="padding:2px 6px;font-size:11px;margin-right:3px;">${BSMS.esc(g.name)}</span>`).join('') || '—'}</td>
+    </tr>
+  `).join('') : '<tr><td colspan="4" class="empty-state">No students found.</td></tr>';
+}
+
+function toggleAllMemberCbs(master) {
+  document.querySelectorAll('.member-cb').forEach(cb => cb.checked = master.checked);
+}
+
+async function bulkMemberAction(action) {
+  const groupId = Number(document.getElementById('members-group-id').value);
+  const studentIds = Array.from(document.querySelectorAll('.member-cb:checked')).map(cb => Number(cb.value));
+  if (!studentIds.length) {
+    BSMS.toast('Select at least one student.', 'warning');
+    return;
+  }
+  const payload = { student_ids: studentIds, action };
+  if (action === 'move') {
+    const targetId = document.getElementById('move-target-group').value;
+    if (!targetId) {
+      BSMS.toast('Choose a target group first.', 'warning');
+      return;
+    }
+    payload.target_group_id = Number(targetId);
+  }
+  try {
+    const res = await BSMS.apiFetch(`/api/groups/${groupId}/members`, { method: 'POST', json: payload });
+    BSMS.toast(`Updated ${res.affected} student membership(s).`, 'success');
+    await loadGroups();
+    await loadMemberStudents();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+loadGroups();
+</script>
+{% endblock %}

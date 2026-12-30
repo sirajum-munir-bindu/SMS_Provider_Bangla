@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="alert alert-info">
+  <strong>Scheduler Notice (Vercel):</strong> Vercel Hobby plans limit built-in Cron jobs to <strong>once per day</strong>. For minute-level scheduled campaigns, upgrade to Vercel Pro (<code>* * * * *</code>) or trigger <code>POST /api/cron/process-campaigns</code> with <code>Authorization: Bearer &lt;CRON_SECRET&gt;</code> using an external scheduler (cron-job.org, GitHub Actions, or Upstash QStash). See <code>DEPLOYMENT.md</code> for setup steps.
+</div>
+
+<div class="toolbar">
+  <p class="card-subtitle mb-0">All times are displayed in Bangladesh Standard Time ({{ timezone_label }}).</p>
+  <a href="/campaigns/new" class="btn btn-primary">+ Schedule New Campaign</a>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Campaign Name</th>
+          <th>Group</th>
+          <th>Recipients</th>
+          <th>Scheduled For ({{ timezone_label }})</th>
+          <th>Status</th>
+          <th style="text-align:right;">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="scheduled-tbody">
+        <tr><td colspan="6" class="empty-state">Loading scheduled campaigns…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadScheduled() {
+  try {
+    const data = await BSMS.apiFetch('/api/campaigns?status_filter=SCHEDULED,DRAFT,PROCESSING&page_size=50');
+    const tbody = document.getElementById('scheduled-tbody');
+    if (!data.items.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-state"><strong>No scheduled or queued campaigns</strong>Schedule a Bengali SMS campaign to see it here.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.items.map(c => `
+      <tr>
+        <td>
+          <a href="/campaigns/${c.id}" style="font-weight:700;color:#0f172a;">${BSMS.esc(c.campaign_name)}</a>
+          ${c.is_dry_run ? '<span class="pill pill-warning" style="margin-left:6px;padding:2px 6px;font-size:10px;">DRY RUN</span>' : ''}
+          <div class="bn-text text-muted" style="font-size:12px;">${BSMS.esc(c.message_preview)}</div>
+        </td>
+        <td>${BSMS.esc(c.group_name)}</td>
+        <td>${BSMS.formatNumber(c.total_recipients)}</td>
+        <td style="font-weight:600;">${BSMS.esc(c.scheduled_at_display)}</td>
+        <td>${BSMS.statusBadge(c.status)}</td>
+        <td style="text-align:right;white-space:nowrap;">
+          ${c.status === 'DRAFT' ? `<button class="btn btn-primary btn-sm" onclick="sendDraft(${c.id})">Send Now</button>` : ''}
+          ${(c.status === 'SCHEDULED' || c.status === 'DRAFT') ? `<button class="btn btn-danger-outline btn-sm" onclick="cancelCampaign(${c.id})">Cancel</button>` : `<a class="btn btn-secondary btn-sm" href="/campaigns/${c.id}">Monitor</a>`}
+        </td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+async function cancelCampaign(id) {
+  if (!confirm('Cancel this scheduled campaign before processing starts?')) return;
+  try {
+    await BSMS.apiFetch(`/api/campaigns/${id}/cancel`, { method: 'POST' });
+    BSMS.toast('Campaign cancelled.', 'success');
+    await loadScheduled();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+async function sendDraft(id) {
+  if (!confirm('Start processing this draft campaign now?')) return;
+  try {
+    await BSMS.apiFetch(`/api/campaigns/${id}/process-batch`, { method: 'POST' });
+    BSMS.toast('Batch processing started.', 'success');
+    window.location.href = '/campaigns/' + id;
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+loadScheduled();
+</script>
+{% endblock %}

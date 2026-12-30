@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">SMS Operational Settings</h2>
+        <p class="card-subtitle">Saved persistently in PostgreSQL database</p>
+      </div>
+    </div>
+    <div class="card-body">
+      <form onsubmit="saveSettings(event)">
+        <div class="form-group">
+          <label class="checkbox-row" style="padding:12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;">
+            <input type="checkbox" id="st-dry-run" />
+            <span>
+              <strong>Enable Dry-Run / Test Mode</strong><br>
+              <span class="text-muted" style="font-size:12px;">When checked, campaigns simulate sending safely with no real Alpha SMS charges.</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="st-cost">Cost per SMS Segment (BDT ৳)</label>
+            <input class="form-control" id="st-cost" type="number" step="0.0001" min="0" placeholder="0.35" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="st-batch">Send Batch Size</label>
+            <input class="form-control" id="st-batch" type="number" min="1" max="200" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="st-delay">Rate Limit Delay (ms / SMS)</label>
+            <input class="form-control" id="st-delay" type="number" min="0" max="5000" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="st-content-id">Default Content ID (Optional)</label>
+            <input class="form-control" id="st-content-id" placeholder="For approved template bulk SMS" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="st-optout">Opt-Out Compliance Footer Note (Optional)</label>
+          <input class="form-control bn-text" id="st-optout" placeholder="e.g. বন্ধ করতে যোগাযোগ করুন" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" id="btn-save-settings">Save Settings</button>
+      </form>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:20px;">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Alpha SMS Gateway Status</h2>
+          <p class="card-subtitle">Credentials stay strictly in environment variables</p>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="checkBalance()">Check Balance</button>
+      </div>
+      <div class="card-body">
+        <div id="env-status-list" style="display:flex;flex-direction:column;gap:10px;font-size:13px;">Loading…</div>
+        <div id="balance-result" style="display:none;" class="alert alert-info mt-3 mb-0"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Callback &amp; Cron Endpoints</h2>
+      </div>
+      <div class="card-body" style="font-size:12.5px;">
+        <div class="form-group">
+          <div class="form-label">Scheduled Campaign Cron URL</div>
+          <code class="mono" style="display:block;padding:8px;background:#f1f5f9;border-radius:6px;word-break:break-all;">/api/cron/process-campaigns</code>
+          <div class="form-help">Authenticate via <code>Authorization: Bearer &lt;CRON_SECRET&gt;</code>.</div>
+        </div>
+        <div class="form-group mb-0">
+          <div class="form-label">Optional Alpha SMS DLR Webhook URL</div>
+          <code class="mono" style="display:block;padding:8px;background:#f1f5f9;border-radius:6px;word-break:break-all;">/api/webhooks/alpha-sms</code>
+          <div class="form-help">Standard <code>sms.net.bd</code> uses polling (<code>/report/request/{id}/</code>). Webhook endpoint accepts <code>X-Webhook-Signature</code> (HMAC-SHA256) or <code>X-Webhook-Secret</code>.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function statusRow(label, ok, valueText) {
+  return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);">
+    <span class="text-muted">${BSMS.esc(label)}</span>
+    <span class="pill ${ok ? 'pill-success' : 'pill-warning'}">${BSMS.esc(valueText)}</span>
+  </div>`;
+}
+
+async function loadSettings() {
+  try {
+    const data = await BSMS.apiFetch('/api/settings');
+    document.getElementById('st-dry-run').checked = !!data.sms_dry_run;
+    document.getElementById('st-cost').value = data.cost_per_segment;
+    document.getElementById('st-batch').value = data.batch_size;
+    document.getElementById('st-delay').value = data.rate_limit_delay_ms;
+    document.getElementById('st-content-id').value = data.default_content_id || '';
+    document.getElementById('st-optout').value = data.opt_out_footer || '';
+
+    const e = data.env_status;
+    document.getElementById('env-status-list').innerHTML =
+      statusRow('Environment', e.app_env === 'production', e.app_env.toUpperCase()) +
+      statusRow('Database Engine', e.database_type.startsWith('PostgreSQL'), e.database_type) +
+      statusRow('Alpha SMS API Key', e.alpha_sms_configured, e.alpha_sms_configured ? 'Configured' : 'Missing') +
+      statusRow('Alpha SMS Sender ID', e.alpha_sms_sender_id !== 'Not set (Default Non-Masking)', e.alpha_sms_sender_id) +
+      statusRow('CRON_SECRET', e.cron_secret_configured, e.cron_secret_configured ? 'Configured' : 'Missing') +
+      statusRow('Webhook Secret', e.webhook_secret_configured, e.webhook_secret_configured ? 'Configured' : 'Optional / Unset') +
+      statusRow('Display Timezone', true, e.timezone);
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+async function saveSettings(e) {
+  e.preventDefault();
+  const payload = {
+    sms_dry_run: document.getElementById('st-dry-run').checked,
+    cost_per_segment: document.getElementById('st-cost').value || '0',
+    batch_size: Number(document.getElementById('st-batch').value || 20),
+    rate_limit_delay_ms: Number(document.getElementById('st-delay').value || 150),
+    default_content_id: document.getElementById('st-content-id').value.trim(),
+    opt_out_footer: document.getElementById('st-optout').value.trim(),
+  };
+  try {
+    await BSMS.apiFetch('/api/settings', { method: 'PUT', json: payload });
+    BSMS.toast('Settings saved successfully. Reloading…', 'success');
+    setTimeout(() => window.location.reload(), 600);
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+async function checkBalance() {
+  const box = document.getElementById('balance-result');
+  box.style.display = 'block';
+  box.className = 'alert alert-info mt-3 mb-0';
+  box.textContent = 'Querying Alpha SMS balance API…';
+  try {
+    const res = await BSMS.apiFetch('/api/provider/balance');
+    if (res.ok) {
+      box.className = 'alert alert-success mt-3 mb-0';
+      box.innerHTML = `<strong>Alpha SMS Balance:</strong> ৳ ${BSMS.esc(res.balance)}`;
+    } else {
+      box.className = 'alert alert-warning mt-3 mb-0';
+      box.textContent = res.error || 'Could not fetch balance.';
+    }
+  } catch (err) {
+    box.className = 'alert alert-danger mt-3 mb-0';
+    box.textContent = err.message;
+  }
+}
+
+loadSettings();
+</script>
+{% endblock %}

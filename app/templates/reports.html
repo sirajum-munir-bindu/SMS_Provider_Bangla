@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+  <div class="stat-card" style="padding:14px;"><span class="stat-label">Total Recipients</span><span class="stat-value" style="font-size:22px;" id="rp-total">0</span></div>
+  <div class="stat-card" style="padding:14px;"><span class="stat-label">Submitted / Sent</span><span class="stat-value" style="font-size:22px;color:#0284c7;" id="rp-submitted">0</span></div>
+  <div class="stat-card" style="padding:14px;"><span class="stat-label">Delivered</span><span class="stat-value" style="font-size:22px;color:#059669;" id="rp-delivered">0</span></div>
+  <div class="stat-card" style="padding:14px;"><span class="stat-label">Failed</span><span class="stat-value" style="font-size:22px;color:#dc2626;" id="rp-failed">0</span></div>
+  <div class="stat-card" style="padding:14px;"><span class="stat-label">Pending</span><span class="stat-value" style="font-size:22px;color:#d97706;" id="rp-pending">0</span></div>
+  <div class="stat-card" style="padding:14px;"><span class="stat-label">Delivery Rate</span><span class="stat-value" style="font-size:22px;color:#2563eb;" id="rp-pct">0%</span></div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="form-row">
+      <div class="form-group mb-0">
+        <label class="form-label">Campaign</label>
+        <select id="rp-campaign" class="form-select"><option value="">All Campaigns</option></select>
+      </div>
+      <div class="form-group mb-0">
+        <label class="form-label">Mobile Number</label>
+        <input id="rp-mobile" class="form-control mono" placeholder="01712345678" />
+      </div>
+      <div class="form-group mb-0">
+        <label class="form-label">Message Status</label>
+        <select id="rp-status" class="form-select">
+          <option value="">All Statuses</option>
+          <option value="PENDING">PENDING</option>
+          <option value="SUBMITTED">SUBMITTED</option>
+          <option value="SENT">SENT</option>
+          <option value="DELIVERED">DELIVERED</option>
+          <option value="FAILED">FAILED</option>
+          <option value="UNKNOWN">UNKNOWN</option>
+        </select>
+      </div>
+      <div class="form-group mb-0">
+        <label class="form-label">From Date</label>
+        <input id="rp-from" type="date" class="form-control" />
+      </div>
+      <div class="form-group mb-0">
+        <label class="form-label">To Date</label>
+        <input id="rp-to" type="date" class="form-control" />
+      </div>
+    </div>
+    <div class="toolbar mt-3 mb-0">
+      <div class="toolbar-group">
+        <button class="btn btn-primary btn-sm" onclick="rpPage=1;loadReports();">Apply Filters</button>
+        <button class="btn btn-secondary btn-sm" onclick="resetFilters()">Reset</button>
+      </div>
+      <div class="toolbar-group">
+        <button class="btn btn-secondary btn-sm" onclick="syncAllDlr()">Sync Alpha SMS DLR</button>
+        <button class="btn btn-success btn-sm" onclick="exportCsv()">Export CSV</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Campaign</th>
+          <th>Student</th>
+          <th>Mobile</th>
+          <th>Provider ID</th>
+          <th>Status</th>
+          <th>Submitted ({{ timezone_label }})</th>
+          <th>Delivered</th>
+          <th>Error</th>
+        </tr>
+      </thead>
+      <tbody id="rp-tbody">
+        <tr><td colspan="8" class="empty-state">Loading delivery reports…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="pagination">
+    <span id="rp-page-info">—</span>
+    <div class="toolbar-group">
+      <button class="btn btn-secondary btn-sm" id="rp-prev" onclick="rpPage--;loadReports();">Previous</button>
+      <button class="btn btn-secondary btn-sm" id="rp-next" onclick="rpPage++;loadReports();">Next</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let rpPage = 1;
+
+async function initReports() {
+  const camps = await BSMS.apiFetch('/api/campaigns?page_size=100');
+  const sel = document.getElementById('rp-campaign');
+  sel.innerHTML = '<option value="">All Campaigns</option>' + (camps.items || []).map(c => `<option value="${c.id}">${BSMS.esc(c.campaign_name)}</option>`).join('');
+  await loadReports();
+}
+
+function buildFilterParams() {
+  const params = new URLSearchParams();
+  const cid = document.getElementById('rp-campaign').value;
+  const mobile = document.getElementById('rp-mobile').value.trim();
+  const st = document.getElementById('rp-status').value;
+  const df = document.getElementById('rp-from').value;
+  const dt = document.getElementById('rp-to').value;
+  if (cid) params.set('campaign_id', cid);
+  if (mobile) params.set('mobile', mobile);
+  if (st) params.set('status_filter', st);
+  if (df) params.set('date_from', df);
+  if (dt) params.set('date_to', dt);
+  return params;
+}
+
+async function loadReports() {
+  const params = buildFilterParams();
+  params.set('page', rpPage);
+  params.set('page_size', 50);
+  try {
+    const data = await BSMS.apiFetch('/api/reports?' + params.toString());
+    const sm = data.summary;
+    document.getElementById('rp-total').textContent = BSMS.formatNumber(sm.total);
+    document.getElementById('rp-submitted').textContent = BSMS.formatNumber(sm.submitted);
+    document.getElementById('rp-delivered').textContent = BSMS.formatNumber(sm.delivered);
+    document.getElementById('rp-failed').textContent = BSMS.formatNumber(sm.failed);
+    document.getElementById('rp-pending').textContent = BSMS.formatNumber(sm.pending);
+    document.getElementById('rp-pct').textContent = sm.delivery_percentage + '%';
+
+    const tbody = document.getElementById('rp-tbody');
+    tbody.innerHTML = data.items.length ? data.items.map(m => `
+      <tr>
+        <td>
+          <a href="/campaigns/${m.campaign_id}" style="font-weight:600;color:#0f172a;">${BSMS.esc(m.campaign_name)}</a>
+          ${m.is_dry_run ? '<span class="pill pill-warning" style="margin-left:4px;padding:1px 5px;font-size:10px;">DRY</span>' : ''}
+        </td>
+        <td>${BSMS.esc(m.student_name)}</td>
+        <td class="mono">${BSMS.esc(m.mobile_display)}</td>
+        <td class="mono text-muted">${BSMS.esc(m.provider_message_id)}</td>
+        <td>${BSMS.statusBadge(m.status)}</td>
+        <td class="text-muted">${BSMS.esc(m.submitted_at_display)}</td>
+        <td class="text-muted">${BSMS.esc(m.delivered_at_display)}</td>
+        <td class="text-danger" style="font-size:12px;max-width:200px;">${BSMS.esc(m.last_error)}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="8" class="empty-state">No SMS records match your filters.</td></tr>';
+
+    const pg = data.pagination;
+    document.getElementById('rp-page-info').textContent = `Page ${pg.page} of ${pg.total_pages} • ${BSMS.formatNumber(pg.total)} records`;
+    document.getElementById('rp-prev').disabled = pg.page <= 1;
+    document.getElementById('rp-next').disabled = pg.page >= pg.total_pages;
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+function resetFilters() {
+  document.getElementById('rp-campaign').value = '';
+  document.getElementById('rp-mobile').value = '';
+  document.getElementById('rp-status').value = '';
+  document.getElementById('rp-from').value = '';
+  document.getElementById('rp-to').value = '';
+  rpPage = 1;
+  loadReports();
+}
+
+function exportCsv() {
+  const params = buildFilterParams();
+  window.location.href = '/api/reports/export?' + params.toString();
+}
+
+async function syncAllDlr() {
+  const cid = document.getElementById('rp-campaign').value;
+  const qs = cid ? '?campaign_id=' + encodeURIComponent(cid) : '';
+  try {
+    const res = await BSMS.apiFetch('/api/reports/sync-dlr' + qs, { method: 'POST' });
+    if (!res.ok) BSMS.toast(res.error || 'DLR sync unavailable.', 'warning');
+    else BSMS.toast(`DLR checked ${res.checked}, updated ${res.updated}.`, 'success');
+    await loadReports();
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+initReports();
+</script>
+{% endblock %}

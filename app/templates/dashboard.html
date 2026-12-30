@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="stats-grid" id="stats-grid">
+  <div class="stat-card">
+    <div class="stat-top">
+      <span class="stat-label">Total Students</span>
+      <span class="stat-icon" style="background:#eff6ff;color:#2563eb;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+      </span>
+    </div>
+    <div class="stat-value" id="stat-students">—</div>
+    <div class="stat-hint">Registered mobile contacts</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-top">
+      <span class="stat-label">Contact Groups</span>
+      <span class="stat-icon" style="background:#f5f3ff;color:#7c3aed;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      </span>
+    </div>
+    <div class="stat-value" id="stat-groups">—</div>
+    <div class="stat-hint">Active audience segments</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-top">
+      <span class="stat-label">SMS Campaigns</span>
+      <span class="stat-icon" style="background:#f0f9ff;color:#0284c7;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4Z"/></svg>
+      </span>
+    </div>
+    <div class="stat-value" id="stat-campaigns">—</div>
+    <div class="stat-hint">Total created campaigns</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-top">
+      <span class="stat-label">Total SMS Sent</span>
+      <span class="stat-icon" style="background:#eff6ff;color:#1d4ed8;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/></svg>
+      </span>
+    </div>
+    <div class="stat-value" id="stat-sent">—</div>
+    <div class="stat-hint">Submitted, sent &amp; delivered</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-top">
+      <span class="stat-label">Delivered SMS</span>
+      <span class="stat-icon" style="background:#ecfdf5;color:#059669;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+      </span>
+    </div>
+    <div class="stat-value" id="stat-delivered">—</div>
+    <div class="stat-hint">Confirmed by provider DLR</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-top">
+      <span class="stat-label">Failed SMS</span>
+      <span class="stat-icon" style="background:#fef2f2;color:#dc2626;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+      </span>
+    </div>
+    <div class="stat-value" id="stat-failed">—</div>
+    <div class="stat-hint">Rejected or undelivered</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-top">
+      <span class="stat-label">Pending SMS</span>
+      <span class="stat-icon" style="background:#fffbeb;color:#d97706;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      </span>
+    </div>
+    <div class="stat-value" id="stat-pending">—</div>
+    <div class="stat-hint">Queued or processing</div>
+  </div>
+</div>
+
+<div class="grid-charts">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Campaign Performance</h2>
+        <p class="card-subtitle">Delivery outcomes across recent campaigns (live database counts)</p>
+      </div>
+      <a href="/campaigns/new" class="btn btn-primary btn-sm">Create Campaign</a>
+    </div>
+    <div class="card-body">
+      <div style="height:260px;position:relative;">
+        <canvas id="campaignChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Message Status Breakdown</h2>
+        <p class="card-subtitle">All-time distribution</p>
+      </div>
+    </div>
+    <div class="card-body">
+      <div style="height:260px;position:relative;">
+        <canvas id="statusChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Recent Campaigns</h2>
+      <p class="card-subtitle">Latest SMS blasts and scheduled queues</p>
+    </div>
+    <a href="/campaigns/history" class="btn btn-secondary btn-sm">View All History</a>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Campaign Name</th>
+          <th>Recipients</th>
+          <th>Sent / Submitted</th>
+          <th>Delivered</th>
+          <th>Failed</th>
+          <th>Pending</th>
+          <th>Status</th>
+          <th>Created Date ({{ timezone_label }})</th>
+        </tr>
+      </thead>
+      <tbody id="recent-campaigns-body">
+        <tr><td colspan="8" class="empty-state">Loading dashboard metrics…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let barChart = null;
+let doughnutChart = null;
+
+async function loadDashboard() {
+  try {
+    const data = await BSMS.apiFetch('/api/dashboard/stats');
+    const s = data.stats;
+    document.getElementById('stat-students').textContent = BSMS.formatNumber(s.total_students);
+    document.getElementById('stat-groups').textContent = BSMS.formatNumber(s.total_groups);
+    document.getElementById('stat-campaigns').textContent = BSMS.formatNumber(s.total_campaigns);
+    document.getElementById('stat-sent').textContent = BSMS.formatNumber(s.total_sms_sent);
+    document.getElementById('stat-delivered').textContent = BSMS.formatNumber(s.delivered_sms);
+    document.getElementById('stat-failed').textContent = BSMS.formatNumber(s.failed_sms);
+    document.getElementById('stat-pending').textContent = BSMS.formatNumber(s.pending_sms);
+
+    renderCharts(data.chart, s);
+    renderRecent(data.recent_campaigns);
+  } catch (err) {
+    BSMS.toast(err.message, 'error');
+  }
+}
+
+function renderCharts(chartData, s) {
+  const ctxBar = document.getElementById('campaignChart').getContext('2d');
+  if (barChart) barChart.destroy();
+  const labels = chartData.labels.length ? chartData.labels : ['No Campaigns Yet'];
+  barChart = new Chart(ctxBar, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Delivered', data: chartData.labels.length ? chartData.delivered : [0], backgroundColor: '#10b981', borderRadius: 4 },
+        { label: 'Sent / Submitted', data: chartData.labels.length ? chartData.sent_or_submitted : [0], backgroundColor: '#2563eb', borderRadius: 4 },
+        { label: 'Failed', data: chartData.labels.length ? chartData.failed : [0], backgroundColor: '#ef4444', borderRadius: 4 },
+        { label: 'Pending', data: chartData.labels.length ? chartData.pending : [0], backgroundColor: '#f59e0b', borderRadius: 4 },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 12 } } } },
+      scales: {
+        x: { stacked: true, grid: { display: false } },
+        y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+      },
+    },
+  });
+
+  const ctxPie = document.getElementById('statusChart').getContext('2d');
+  if (doughnutChart) doughnutChart.destroy();
+  const total = s.delivered_sms + s.submitted_sms + s.sent_sms + s.failed_sms + s.pending_sms + s.unknown_sms;
+  doughnutChart = new Chart(ctxPie, {
+    type: 'doughnut',
+    data: {
+      labels: total ? ['Delivered', 'Submitted/Sent', 'Failed', 'Pending', 'Unknown'] : ['No Messages Yet'],
+      datasets: [{
+        data: total ? [s.delivered_sms, s.submitted_sms + s.sent_sms, s.failed_sms, s.pending_sms, s.unknown_sms] : [1],
+        backgroundColor: total ? ['#10b981', '#2563eb', '#ef4444', '#f59e0b', '#64748b'] : ['#e2e8f0'],
+        borderWidth: 0,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '66%',
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 11, font: { size: 12 } } } },
+    },
+  });
+}
+
+function renderRecent(rows) {
+  const tbody = document.getElementById('recent-campaigns-body');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="8" class="empty-state"><strong>No campaigns yet</strong>Create your first Bengali SMS campaign to see real-time analytics here.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(c => `
+    <tr>
+      <td>
+        <a href="/campaigns/${c.id}" style="font-weight:600;color:#0f172a;">${BSMS.esc(c.campaign_name)}</a>
+        ${c.is_dry_run ? '<span class="pill pill-warning" style="margin-left:6px;padding:2px 7px;font-size:10.5px;">DRY RUN</span>' : ''}
+        <div class="text-muted" style="font-size:11.5px;">${BSMS.esc(c.group_name)}</div>
+      </td>
+      <td>${BSMS.formatNumber(c.total_recipients)}</td>
+      <td>${BSMS.formatNumber(c.sent)}</td>
+      <td class="text-success" style="font-weight:600;">${BSMS.formatNumber(c.delivered)}</td>
+      <td class="${c.failed ? 'text-danger' : ''}" style="font-weight:600;">${BSMS.formatNumber(c.failed)}</td>
+      <td>${BSMS.formatNumber(c.pending)}</td>
+      <td>${BSMS.statusBadge(c.status)}</td>
+      <td class="text-muted">${BSMS.esc(c.created_at_display)}</td>
+    </tr>
+  `).join('');
+}
+
+loadDashboard();
+</script>
+{% endblock %}
